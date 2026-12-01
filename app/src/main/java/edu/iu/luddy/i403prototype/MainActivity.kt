@@ -1,21 +1,21 @@
 package edu.iu.luddy.i403prototype
 
-import android.app.AlertDialog
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,11 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -36,37 +36,43 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.paint
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import edu.iu.luddy.i403prototype.ui.theme.I403PrototypeTheme
+import kotlinx.coroutines.awaitCancellation
 
 class MainActivity : ComponentActivity() {
+    @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -255,6 +261,7 @@ fun Orientator(distance: Int, direction: String, street: String) {
  *
  * @param context of the `MainActivity` (launches intents)
  */
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun Actions(context: Context) {
     val showAISheet = rememberSaveable { mutableStateOf(false) }
@@ -270,9 +277,7 @@ fun Actions(context: Context) {
         // Emergency Services Dialog Launcher
         ActionButton(0, "Emergency Contacts (Star)") { showEmergencyDialog.value = !showEmergencyDialog.value }
 
-        if (showEmergencyDialog.value) {
-            EmergencyDialog() { showEmergencyDialog.value = false }
-        }
+        if (showEmergencyDialog.value) EmergencyDialog() { showEmergencyDialog.value = false }
 
         // AI Sheet Launcher
         ActionButton(1, "AI Mascot (Robot)") { showAISheet.value = !showAISheet.value }
@@ -291,7 +296,7 @@ fun Actions(context: Context) {
 
 /**
  * Simple reusable and adaptable button component for user actions.
- * Click events are controlled at invocation location, as to save
+ * Click events are controlled at the invocation location, to save
  * this from being a massive function.
  *
  * @param type the action type (0: emergency, 1: AI, 2: directions)
@@ -333,10 +338,15 @@ fun ActionButton(type: Int, alt: String, onClick: () -> Unit) {
  *
  * @param onDismiss toggles a `MutableState<Boolean>` outside this function to handle the visibility state
  */
+@RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AISheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState( skipPartiallyExpanded = false )
+    var voiceState by rememberSaveable() { mutableStateOf(false) }
+    var voiceCaptureStart by rememberSaveable() { mutableLongStateOf(0) }
+    var voiceDuration by rememberSaveable() { mutableLongStateOf(0) }
+    var voiceCaptured by rememberSaveable() { mutableStateOf(false) }
 
     ModalBottomSheet(
         sheetState = sheetState,
@@ -350,24 +360,42 @@ fun AISheet(onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp)
         ) {
-            // James
             ChatEntry(
                 entity = 0,
+                type = 0,
                 alt = "AI Mascot (Robot)",
                 name = "Mr. James Rouety",
-                text = "Hello! I'm here for you every step of the way. How can I help you navigate today?"
+                text = "Hello! I'm here for you every step of the way. How can I help you navigate today?",
+                voiceDuration = null
             )
 
-            // You
-            ChatEntry(
-                entity = 1,
-                alt = "Yourself (Person)",
-                name = "You",
-                text = "Please navigate me home.. I'm drunk and cannot drive. Please use shortest route, no mistakes."
-            )
+            // James
+            if (voiceCaptured) {
+                ChatEntry(
+                    entity = 1,
+                    type = 1,
+                    alt = "You (Person)",
+                    name = "You",
+                    text = "Voice Captured.",
+                    voiceDuration = voiceDuration
+                )
+
+                // AI/James
+                ChatEntry(
+                    entity = 0,
+                    type = 2,
+                    alt = "AI Mascot (Robot)",
+                    name = "Mr. James Rouety",
+                    text = "",
+                    voiceDuration = null
+                )
+            }
 
             IconButton(
-                onClick = { }, // Dummy Button (Wizard of Oz)
+                onClick = {
+                    voiceState = true
+                    voiceCaptureStart = System.currentTimeMillis()
+                },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .height(48.dp)
@@ -395,6 +423,12 @@ fun AISheet(onDismiss: () -> Unit) {
             }
         }
     }
+
+    if (voiceState) VoiceDialog {
+        voiceState = false
+        voiceCaptured = true
+        voiceDuration = (System.currentTimeMillis() - voiceCaptureStart) / 1000
+    }
 }
 
 /**
@@ -407,9 +441,18 @@ fun AISheet(onDismiss: () -> Unit) {
  * @param name the name of the `entity`
  * @param text what the `entity` says
  */
+@OptIn(ExperimentalComposeUiApi::class)
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
-fun ChatEntry(entity: Int, alt: String, name: String, text: String) {
-    Column() {
+fun ChatEntry(
+    entity: Int,
+    type: Int,
+    alt: String,
+    name: String,
+    text: String,
+    voiceDuration: Long?
+) {
+    Column( verticalArrangement = Arrangement.spacedBy(4.dp) ) {
         Row(
             horizontalArrangement = if (entity == 0) Arrangement.Start else Arrangement.End,
             modifier = Modifier.fillMaxWidth()
@@ -418,49 +461,135 @@ fun ChatEntry(entity: Int, alt: String, name: String, text: String) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (entity == 0) {
-                    Icon(
-                        painter = painterResource(
-                            when(entity) {
-                                0 -> R.drawable.robot
-                                else -> R.drawable.person
-                            }
-                        ),
-                        contentDescription = alt,
-                        modifier = Modifier.size(48.dp)
-                    )
+                val ordering = listOf<@Composable () -> Unit>(
+                    {
+                        Icon(
+                            painter = painterResource(
+                                when(entity) {
+                                    0 -> R.drawable.robot
+                                    else -> R.drawable.person
+                                }
+                            ),
+                            contentDescription = alt,
+                            modifier = Modifier.size(48.dp)
+                        )
+                    },
+                    { Text(name, fontSize = 26.sp) }
+                )
 
-                    Text(name, fontSize = 26.sp)
-                } else { // Reverse View
-                    Text(name, fontSize = 26.sp)
-
-                    Icon(
-                        painter = painterResource(
-                            when(entity) {
-                                0 -> R.drawable.robot
-                                else -> R.drawable.person
-                            }
-                        ),
-                        contentDescription = alt,
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
+                if (entity == 0) ordering.forEach { it() }
+                else ordering.reversed().forEach { it() }
             }
         }
 
         HorizontalDivider(thickness = 1.dp, color = Color.Gray)
 
-        Text(
-            text = text,
-            fontSize = 16.sp,
-            textAlign = if (entity == 0) TextAlign.Left else TextAlign.Right,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = if (entity == 0) 6.dp else 0.dp,
-                    end = if (entity == 0) 0.dp else 6.dp
+        if (type == 0) { // Text
+            Text(
+                text = text,
+                fontSize = 16.sp,
+                textAlign = if (entity == 0) TextAlign.Left else TextAlign.Right,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (entity == 0) 6.dp else 0.dp,
+                        end = if (entity == 0) 0.dp else 6.dp
+                    )
+            )
+        } else if (type == 1) { // Voice
+            Row(
+                horizontalArrangement = if (entity == 0) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.waveform),
+                    contentDescription = "Voice Activity/Capture (Graph Lines)"
                 )
-        )
+
+                Spacer( modifier = Modifier.width(6.dp) )
+
+                Text(
+                    text = "Voice Input • ${voiceDuration}s",
+                    fontSize = 18.sp
+                )
+            }
+        } else if (type == 2) { // Text Input (Wizard of Oz)
+            val wizardResponse = rememberTextFieldState("Processing...")
+
+            InterceptPlatformTextInput( // Block user keyboard input
+                interceptor = { _, _ -> awaitCancellation() }
+            ) {
+                BasicTextField(
+                    state = wizardResponse,
+                    enabled = true,
+                    textStyle = TextStyle( fontSize = 18.sp ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Launches a "voice dialog" (it's completely fake) where we simulate the user talking
+ * to the agent (which will be a wizard via scrcpy). This "audio" will be put into the
+ * window upon dismissal or clicking the "DONE" button.
+ *
+ * @param onDismiss toggles a `MutableState<Boolean>` outside this function to handle the visibility state
+ */
+@Composable
+fun VoiceDialog(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(60.dp),
+                modifier = Modifier.padding(40.dp)
+            ) {
+                // Modal Title
+                Text(
+                    "Voice Capture",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                // Microphone Icon
+                Icon(
+                    painter = painterResource(R.drawable.microphone),
+                    contentDescription = "Voice Input (Microphone)",
+                    modifier = Modifier
+                        .size(120.dp)
+                        .drawBehind {
+                            drawCircle(
+                                color = Color(0xFF95EBB2),
+                                radius = 200.0f
+                            )
+                        }
+                        .background(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF37E170)
+                        )
+                )
+
+                // Done Button
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonColors(
+                        containerColor = Color(0xFF23873D),
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF23873D),
+                        disabledContentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .fillMaxWidth()
+                ) { Text("DONE") }
+            }
+        }
     }
 }
 
