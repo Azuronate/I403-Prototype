@@ -10,8 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,13 +17,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
@@ -42,11 +43,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,12 +56,10 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.paint
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import edu.iu.luddy.i403prototype.ui.theme.I403PrototypeTheme
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     @RequiresApi(Build.VERSION_CODES.O)
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        Orientator(200, "Right", "Kirkwood Avenue")
+                        Orientator(-1, "", "")
                     }
                 }
             }
@@ -203,49 +204,59 @@ fun Orientator(distance: Int, direction: String, street: String) {
                 bottom = if (mode.intValue == 0) 20.dp else 36.dp
             ) // Actual Padding
     ) {
-        if (mode.intValue == 0) {
-            Text("${distance}ft • Turn $direction", fontSize = 36.sp)
-
-            Image(
-                painter = painterResource(
-                    when (direction) {
-                        "left" -> R.drawable.left
-                        else -> R.drawable.right
-                    }
-                ),
-                contentDescription = "Turn $direction arrow",
-                modifier = Modifier.size(256.dp)
+        if (distance == -1) { // Default state (no route)
+            Text(
+                text = "No route selected! Please go to the route page and select one.",
+                fontSize = 36.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 54.sp, // 36 * 1.5
+                modifier = Modifier.fillMaxWidth()
             )
+        } else {
+            if (mode.intValue == 0) {
+                Text("${distance}ft • Turn $direction", fontSize = 36.sp)
 
-            Text(street, fontSize = 36.sp)
-        }
+                Image(
+                    painter = painterResource(
+                        when (direction) {
+                            "left" -> R.drawable.left
+                            else -> R.drawable.right
+                        }
+                    ),
+                    contentDescription = "Turn $direction arrow",
+                    modifier = Modifier.size(256.dp)
+                )
 
-        IconButton(
-            onClick = { if (mode.intValue == 0) mode.intValue = 1 else mode.intValue = 0 },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(72.dp),
-            colors = IconButtonColors(
-                containerColor = Color.Gray,
-                contentColor = Color.White,
-                disabledContainerColor = Color.Gray,
-                disabledContentColor = Color.White
-            )
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                Text(street, fontSize = 36.sp)
+            }
+
+            IconButton(
+                onClick = { if (mode.intValue == 0) mode.intValue = 1 else mode.intValue = 0 },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp),
+                colors = IconButtonColors(
+                    containerColor = Color.Gray,
+                    contentColor = Color.White,
+                    disabledContainerColor = Color.Gray,
+                    disabledContentColor = Color.White
+                )
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.map),
-                    contentDescription = "Map",
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.map),
+                        contentDescription = "Map",
+                    )
 
-                Text(
-                    text = if (mode.intValue == 0) "View Map" else "View Directions",
-                    fontSize = 32.sp
-                )
+                    Text(
+                        text = if (mode.intValue == 0) "View Map" else "View Directions",
+                        fontSize = 32.sp
+                    )
+                }
             }
         }
     }
@@ -343,10 +354,27 @@ fun ActionButton(type: Int, alt: String, onClick: () -> Unit) {
 @Composable
 fun AISheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState( skipPartiallyExpanded = false )
+
+    val chatListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
     var voiceState by rememberSaveable() { mutableStateOf(false) }
     var voiceCaptureStart by rememberSaveable() { mutableLongStateOf(0) }
-    var voiceDuration by rememberSaveable() { mutableLongStateOf(0) }
-    var voiceCaptured by rememberSaveable() { mutableStateOf(false) }
+
+    var chats = remember {
+        mutableListOf<@Composable () -> Unit>(
+            {
+                ChatEntry(
+                    entity = 0,
+                    type = 0,
+                    alt = "AI Mascot (Robot)",
+                    name = "Mr. James Rouety",
+                    text = "Hello! I'm here for you every step of the way. How can I help you navigate today?",
+                    voiceDuration = null
+                )
+            }
+        )
+    }
 
     ModalBottomSheet(
         sheetState = sheetState,
@@ -360,35 +388,13 @@ fun AISheet(onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp)
         ) {
-            ChatEntry(
-                entity = 0,
-                type = 0,
-                alt = "AI Mascot (Robot)",
-                name = "Mr. James Rouety",
-                text = "Hello! I'm here for you every step of the way. How can I help you navigate today?",
-                voiceDuration = null
-            )
-
-            // James
-            if (voiceCaptured) {
-                ChatEntry(
-                    entity = 1,
-                    type = 1,
-                    alt = "You (Person)",
-                    name = "You",
-                    text = "Voice Captured.",
-                    voiceDuration = voiceDuration
-                )
-
-                // AI/James
-                ChatEntry(
-                    entity = 0,
-                    type = 2,
-                    alt = "AI Mascot (Robot)",
-                    name = "Mr. James Rouety",
-                    text = "",
-                    voiceDuration = null
-                )
+            LazyColumn(
+                state = chatListState,
+                modifier = Modifier.heightIn(max = 500.dp)
+            ) {
+                items(items = chats) { chat ->
+                    chat()
+                }
             }
 
             IconButton(
@@ -424,10 +430,36 @@ fun AISheet(onDismiss: () -> Unit) {
         }
     }
 
-    if (voiceState) VoiceDialog {
-        voiceState = false
-        voiceCaptured = true
-        voiceDuration = (System.currentTimeMillis() - voiceCaptureStart) / 1000
+    if (voiceState) {
+        VoiceDialog {
+            val duration = (System.currentTimeMillis() - voiceCaptureStart) / 1000
+            voiceState = false
+
+            chats.add {
+                // You (Voice Captured)
+                ChatEntry(
+                    entity = 1,
+                    type = 1,
+                    alt = "You (Person)",
+                    name = "You",
+                    text = "Voice Captured.",
+                    voiceDuration = duration
+                )
+
+                // AI/James/Response
+                ChatEntry(
+                    entity = 0,
+                    type = 2,
+                    alt = "AI Mascot (Robot)",
+                    name = "Mr. James Rouety",
+                    text = "",
+                    voiceDuration = null
+                )
+            }
+
+            // Scroll down upon new chats being added
+            coroutineScope.launch { chatListState.animateScrollToItem(chats.lastIndex) }
+        }
     }
 }
 
