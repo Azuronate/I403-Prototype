@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Application-wide center-alinged `TopAppBar()` showcasing constant application actions.
+ * Application-wide center-aligned `TopAppBar()` showcasing constant application actions.
  * Such as going back to the previous page (back arrow), settings page (cog), and mute volume.
  * Each page has a title, shown in the center.
  *
