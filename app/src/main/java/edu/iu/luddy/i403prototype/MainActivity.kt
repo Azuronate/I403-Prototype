@@ -1,12 +1,15 @@
 package edu.iu.luddy.i403prototype
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -72,18 +76,36 @@ import edu.iu.luddy.i403prototype.ui.theme.I403PrototypeTheme
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
+data class Step(
+    var route: String,
+    var distance: Int,
+    var direction: String,
+    var street: String
+)
+
 class MainActivity : ComponentActivity() {
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val previewStep: MutableState<Step> = remember {
+                mutableStateOf(
+                    Step(
+                        route = "",
+                        distance = -1,
+                        direction = "",
+                        street = ""
+                    )
+                )
+            }
+
             I403PrototypeTheme {
                 // Need to pass context for launching other activities
                 Scaffold(
                     topBar = { TopBar(this, "Navigation") { } },
                     modifier = Modifier.fillMaxSize(),
-                    bottomBar = { Actions(this) }
+                    bottomBar = { Actions(this, previewStep) }
                 ) { innerPadding ->
                     Column(
                         verticalArrangement = Arrangement.Center,
@@ -91,7 +113,11 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        Orientator(-1, "", "")
+                        Orientator(
+                            distance = previewStep.value.distance,
+                            direction = previewStep.value.direction,
+                            street = previewStep.value.street
+                        )
                     }
                 }
             }
@@ -117,10 +143,10 @@ fun TopBar(context: Context, title: String, onNavigate: () -> Unit) {
             title = { Text(title) },
             expandedHeight = 52.dp,
             navigationIcon = {
-                if (title != "Navigation") { // No need to show a back arrow on the `MainActivity`
+                if (context !is MainActivity) { // No need to show a back arrow on the `MainActivity`
                     IconButton(
                         onClick = onNavigate,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(24.dp),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.back),
@@ -218,7 +244,7 @@ fun Orientator(distance: Int, direction: String, street: String) {
 
                 Image(
                     painter = painterResource(
-                        when (direction) {
+                        when (direction.lowercase()) {
                             "left" -> R.drawable.left
                             else -> R.drawable.right
                         }
@@ -271,10 +297,11 @@ fun Orientator(distance: Int, direction: String, street: String) {
  * the possibility of changing your points (A, B).
  *
  * @param context of the `MainActivity` (launches intents)
+ * @param previewStep takes in the `previewStep` (mainly the street name and direction) of the first step in the route
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
-fun Actions(context: Context) {
+fun Actions(context: Context, previewStep: MutableState<Step>? = null) {
     val showAISheet = rememberSaveable { mutableStateOf(false) }
     val showEmergencyDialog = rememberSaveable { mutableStateOf(false) }
 
@@ -297,9 +324,29 @@ fun Actions(context: Context) {
 
         // Directions Page Launcher
         if (context is MainActivity) {
+            // Capture (previewStep) data from `Directions.kt`
+            val launcher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    // Grab results (from chosen route) and set the previewStep
+                    previewStep?.value = Step(
+                        route = result.data?.getStringExtra("ROUTE").toString(),
+                        distance = result.data?.getIntExtra("DISTANCE", 200) ?: 200,
+                        direction = result.data?.getStringExtra("DIRECTION").toString(),
+                        street = result.data?.getStringExtra("STREET_NAME").toString()
+                    )
+                }
+            }
+
+
+            // Launch it
             ActionButton(2, "Navigation (Arrow)") {
-                val intent = Intent(context, Directions::class.java)
-                context.startActivity(intent)
+                val intent = Intent(context, Directions::class.java).apply {
+                    putExtra("ROUTE", previewStep?.value?.route)
+                }
+
+                launcher.launch(intent)
             }
         }
     }

@@ -1,5 +1,6 @@
 package edu.iu.luddy.i403prototype
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,10 +49,24 @@ class Directions : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val route = remember { mutableStateOf(intent.getStringExtra("ROUTE")) } // If there is a current "presetRoute" grab it
             val directions = remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
 
             Scaffold(
-                topBar = { TopBar(this, "Directions") { finish() } },
+                topBar = {
+                    TopBar(this, "Directions") {
+                        val returnIntent = Intent().apply {
+                            // Send data back (for previewStep)
+                            putExtra("ROUTE", route.value)
+                            putExtra("DISTANCE", 200)
+                            putExtra("DIRECTION", directions.value.values.elementAt(0).first)
+                            putExtra("STREET_NAME", directions.value.keys.elementAt(0))
+                        }
+
+                        setResult(RESULT_OK, returnIntent)
+                        finish()
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
                 bottomBar = { Actions(this) }
             ) { innerPadding ->
@@ -62,7 +77,7 @@ class Directions : ComponentActivity() {
                         .padding(innerPadding)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
-                    RoutePicker(directions) // Allows user to change route (and for Wizard)
+                    RoutePicker(route as MutableState<String>, directions) // Allows user to change route (and for wizard)
 
                     // Current && Future Location
                     Column(
@@ -139,11 +154,12 @@ class Directions : ComponentActivity() {
  * A dropdown to allow the route to be changed (and to simulate the AI making changes to the route).
  * The picked route is propagated back up to be displayed.
  *
+ * @param presetRoute allows a route to be pre-selected (if navigated back to the Directions page)
  * @param directions the current set of directions/"route" the user/wizard picked in the dropdown
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RoutePicker(directions: MutableState<Map<String, Pair<String, String>>>) {
+fun RoutePicker(presetRoute: MutableState<String>, directions: MutableState<Map<String, Pair<String, String>>>) {
     // Hardcoded Routes
     val homeRoute: Map<String, Pair<String, String>> = mapOf(
         "S Dunn Street" to ("Left" to ""),
@@ -175,8 +191,15 @@ fun RoutePicker(directions: MutableState<Map<String, Pair<String, String>>>) {
         "User Override (Riding Campus)" to userOverriddenRoute
     )
 
+    // If there is preset route, update/fill the directions
+    when (presetRoute.value) {
+        "Home (Naïve A*)" -> directions.value = homeRoute
+        "Mr. James Routey Reroute (AI)" -> directions.value = jamesSuggestedRoute
+        "User Override (Riding Campus)" -> directions.value = userOverriddenRoute
+    }
+
+
     var expanded by rememberSaveable() { mutableStateOf(false) }
-    val route = remember { mutableStateOf("") }
 
     // Physical Box Itself
     ExposedDropdownMenuBox(
@@ -191,7 +214,7 @@ fun RoutePicker(directions: MutableState<Map<String, Pair<String, String>>>) {
                 .height(55.dp)
                 .clip(RoundedCornerShape(10.dp)),
             readOnly = true,
-            value = route.value,
+            value = presetRoute.value,
             onValueChange = {},
             textStyle = TextStyle(
                 Color(0xFF777786),
@@ -240,7 +263,7 @@ fun RoutePicker(directions: MutableState<Map<String, Pair<String, String>>>) {
                     onClick = {
                         directions.value = routeDirections.toMutableMap()
                         expanded = !expanded
-                        route.value = routeName
+                        presetRoute.value = routeName
                     }
                 )
             }
