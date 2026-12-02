@@ -415,7 +415,7 @@ fun AISheet(onDismiss: () -> Unit) {
                     entity = 0,
                     type = 0,
                     alt = "AI Mascot (Robot)",
-                    name = "Mr. James Rouety",
+                    name = "Mr. James Routey",
                     text = "Hello! I'm here for you every step of the way. How can I help you navigate today?",
                     voiceDuration = null
                 )
@@ -498,7 +498,7 @@ fun AISheet(onDismiss: () -> Unit) {
                     entity = 0,
                     type = 2,
                     alt = "AI Mascot (Robot)",
-                    name = "Mr. James Rouety",
+                    name = "Mr. James Routey",
                     text = "",
                     voiceDuration = null
                 )
